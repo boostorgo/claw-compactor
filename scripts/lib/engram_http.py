@@ -65,13 +65,13 @@ def http_post(url: str, headers: dict, body: dict, max_retries: int = 3) -> dict
 
 def _post_httpx(url: str, headers: dict, payload: bytes, max_retries: int) -> dict:
     last_exc: Optional[Exception] = None
-    for attempt in range(max_retries + 1):
-        try:
-            with _httpx.Client(timeout=120.0) as client:
+    with _httpx.Client(timeout=120.0) as client:
+        for attempt in range(max_retries + 1):
+            try:
                 resp = client.post(url, headers=headers, content=payload)
                 if resp.status_code in _NO_RETRY_CODES:
                     raise RuntimeError(
-                        f"Engram HTTP {resp.status_code} from {url}: {resp.text}"
+                        f"Engram HTTP {resp.status_code} from {url}: {resp.text[:200]}"
                     )
                 if resp.status_code in _RETRY_CODES and attempt < max_retries:
                     delay = 2 ** (attempt + 1)
@@ -86,17 +86,17 @@ def _post_httpx(url: str, headers: dict, payload: bytes, max_retries: int) -> di
                     continue
                 resp.raise_for_status()
                 return resp.json()
-        except _RETRY_EXCEPTIONS as exc:
-            last_exc = exc
-            if attempt < max_retries:
-                delay = 2 ** (attempt + 1)
-                logger.warning(
-                    "Engram network error (%s), retry %d/%d in %ds…",
-                    exc, attempt + 1, max_retries, delay,
-                )
-                time.sleep(delay)
-            else:
-                raise
+            except _RETRY_EXCEPTIONS as exc:
+                last_exc = exc
+                if attempt < max_retries:
+                    delay = 2 ** (attempt + 1)
+                    logger.warning(
+                        "Engram network error (%s), retry %d/%d in %ds…",
+                        exc, attempt + 1, max_retries, delay,
+                    )
+                    time.sleep(delay)
+                else:
+                    raise
     raise last_exc or RuntimeError(f"Engram: max retries exceeded for {url}")
 
 
@@ -110,7 +110,7 @@ def _post_urllib(url: str, headers: dict, payload: bytes, max_retries: int) -> d
                 return json.loads(raw)
         except urllib.error.HTTPError as exc:
             if exc.code in _NO_RETRY_CODES:
-                body_text = exc.read().decode("utf-8", errors="replace")
+                body_text = exc.read().decode("utf-8", errors="replace")[:200]
                 raise RuntimeError(
                     f"Engram HTTP {exc.code} from {url}: {body_text}"
                 ) from exc
@@ -123,7 +123,7 @@ def _post_urllib(url: str, headers: dict, payload: bytes, max_retries: int) -> d
                 time.sleep(delay)
                 last_exc = exc
                 continue
-            body_text = exc.read().decode("utf-8", errors="replace")
+            body_text = exc.read().decode("utf-8", errors="replace")[:200]
             raise RuntimeError(
                 f"Engram HTTP {exc.code} from {url}: {body_text}"
             ) from exc
